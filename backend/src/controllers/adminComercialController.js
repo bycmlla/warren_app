@@ -12,7 +12,7 @@ const SITUACOES_DE_ACESSO = ['ativo', 'vencido', 'revogado', 'agendado'];
 function filtroDeBusca(valor, colunas, condicoes, parametros) {
   const busca = typeof valor === 'string' ? valor.trim().slice(0, 100) : '';
   if (!busca) return;
-  condicoes.push(`(${colunas.map((coluna) => `${coluna} LIKE ? ESCAPE '!'`).join(' OR ')})`);
+  condicoes.push(`(${colunas.map((coluna) => database.contem(coluna)).join(' OR ')})`);
   for (let i = 0; i < colunas.length; i += 1) parametros.push(`%${busca.replace(/[!%_]/g, '!$&')}%`);
 }
 
@@ -23,18 +23,18 @@ function filtroDeBusca(valor, colunas, condicoes, parametros) {
 const resumoComercial = rota(async (req, res) => {
   const [[pedidos]] = await database.execute(
     `SELECT
-       COALESCE(SUM(status = 'aprovado'), 0) AS aprovados,
-       COALESCE(SUM(status IN ('pendente', 'em_processamento')), 0) AS pendentes,
-       COALESCE(SUM(status IN ('cancelado', 'recusado', 'expirado')), 0) AS cancelados,
-       COALESCE(SUM(status IN ('reembolsado', 'contestado')), 0) AS reembolsados,
-       COALESCE(SUM(IF(status = 'aprovado', total_centavos, 0)), 0) AS recebido_centavos
+       COUNT(*) FILTER (WHERE status = 'aprovado') AS aprovados,
+       COUNT(*) FILTER (WHERE status IN ('pendente', 'em_processamento')) AS pendentes,
+       COUNT(*) FILTER (WHERE status IN ('cancelado', 'recusado', 'expirado')) AS cancelados,
+       COUNT(*) FILTER (WHERE status IN ('reembolsado', 'contestado')) AS reembolsados,
+       COALESCE(SUM(total_centavos) FILTER (WHERE status = 'aprovado'), 0) AS recebido_centavos
      FROM pedidos`,
   );
   const [[acessos]] = await database.execute(
     `SELECT
-       COALESCE(SUM(s.situacao = 'ativo'), 0) AS ativos,
-       COALESCE(SUM(s.situacao = 'vencido'), 0) AS vencidos,
-       COALESCE(SUM(s.situacao = 'revogado'), 0) AS revogados
+       COUNT(*) FILTER (WHERE s.situacao = 'ativo') AS ativos,
+       COUNT(*) FILTER (WHERE s.situacao = 'vencido') AS vencidos,
+       COUNT(*) FILTER (WHERE s.situacao = 'revogado') AS revogados
      FROM (SELECT ${SITUACAO} AS situacao FROM matriculas m) s`,
   );
   const termos = await documentoVigente('termos');
@@ -140,7 +140,7 @@ const listarAcessos = rota(async (req, res) => {
             u.nome, u.email, c.titulo
      FROM matriculas m JOIN usuarios u ON u.id = m.usuario_id JOIN cursos c ON c.id = m.curso_id
      WHERE ${condicoes.join(' AND ')}
-     ORDER BY COALESCE(m.atualizado_em, m.criado_em) DESC, m.usuario_id, m.curso_id
+     ORDER BY COALESCE(m.atualizado_em, m.criado_em) DESC NULLS LAST, m.usuario_id, m.curso_id
      LIMIT ${LIMITE + 1} OFFSET ${(pagina - 1) * LIMITE}`,
     parametros,
   );

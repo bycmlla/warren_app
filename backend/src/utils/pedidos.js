@@ -42,8 +42,9 @@ async function registrarSituacao({ pedidoId, provedor, eventoId, status, valorCe
     if (!pedido) return { aplicado: false, motivo: 'pedido-inexistente' };
 
     const [evento] = await conexao.execute(
-      `INSERT IGNORE INTO transacoes (pedido_id, provedor, evento_id, status, valor_centavos, detalhe)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO transacoes (pedido_id, provedor, evento_id, status, valor_centavos, detalhe)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (provedor, evento_id) DO NOTHING`,
       [pedido.id, provedor, String(eventoId).slice(0, 150), status, valorCentavos, detalhe?.slice(0, 255) ?? null],
     );
     if (evento.affectedRows === 0) return { aplicado: false, motivo: 'evento-repetido' };
@@ -55,7 +56,7 @@ async function registrarSituacao({ pedidoId, provedor, eventoId, status, valorCe
     }
 
     await conexao.execute(
-      `UPDATE pedidos SET status = ?, aprovado_em = IF(? = 'aprovado', NOW(), aprovado_em),
+      `UPDATE pedidos SET status = ?, aprovado_em = CASE WHEN ?::text = 'aprovado' THEN NOW() ELSE aprovado_em END,
          recibo_url = COALESCE(?, recibo_url)
        WHERE id = ?`,
       [status, status, reciboUrl, pedido.id],
@@ -110,7 +111,7 @@ async function sincronizarPedido(pedido, provedor) {
     }
   }
   const [[{ vencido }]] = await database.execute(
-    'SELECT (expira_em IS NOT NULL AND expira_em <= NOW()) AS vencido FROM pedidos WHERE id = ?',
+    'SELECT CASE WHEN expira_em IS NOT NULL AND expira_em <= NOW() THEN 1 ELSE 0 END AS vencido FROM pedidos WHERE id = ?',
     [pedido.id],
   );
   if (vencido === 1) {

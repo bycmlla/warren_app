@@ -186,6 +186,70 @@ async function duracaoDaMidia(nome) {
 async function removerArquivo(nomeDaPasta, nome) {
   if (!NOME_DE_ARQUIVO.test(nome ?? '')) return;
   await fs.promises.rm(path.join(pasta(nomeDaPasta), nome), { force: true });
+  if (nomeDaPasta === 'imagens') {
+    await database().execute('DELETE FROM arquivos_imagens WHERE nome = ?', [nome]);
+  }
+}
+
+// ---------- imagens guardadas no banco
+//
+// O disco do Render é apagado a cada deploy ou reinício. As imagens enviadas (capas, banners e
+// fotos de perfil) são gravadas também na tabela arquivos_imagens; o disco passa a ser só um
+// cache local, refeito a partir do banco quando a imagem é pedida.
+
+// Carregado sob demanda: database.js não depende deste módulo, mas os testes o substituem.
+const database = () => require('./database');
+
+const NOME_DE_IMAGEM = /^[a-f0-9]{32}\.(jpg|png|webp)$/;
+
+/** Grava no banco a imagem que acabou de ser salva no disco. */
+async function guardarImagem(nome) {
+  const extensao = NOME_DE_IMAGEM.exec(nome)?.[1];
+  if (!extensao) throw new Error('Nome de imagem inválido.');
+  const dados = await fs.promises.readFile(path.join(pasta('imagens'), nome));
+  await database().execute(
+    `INSERT INTO arquivos_imagens (nome, tipo, tamanho, dados) VALUES (?, ?, ?, ?)
+     ON CONFLICT (nome) DO NOTHING`,
+    [nome, CONTENT_TYPES[extensao], dados.length, dados],
+  );
+}
+
+/** Lê a imagem do banco e a regrava no cache em disco. Devolve null se ela não existir. */
+async function recuperarImagem(nome) {
+  if (!NOME_DE_IMAGEM.test(nome ?? '')) return null;
+  const [linhas] = await database().execute('SELECT tipo, dados FROM arquivos_imagens WHERE nome = ? LIMIT 1', [nome]);
+  if (!linhas[0]) return null;
+  garantirPastas();
+  const destino = path.join(pasta('imagens'), nome);
+  const parcial = `${destino}.${process.pid}.${Date.now()}.parcial`;
+  await fs.promises.writeFile(parcial, linhas[0].dados)
+    .then(() => fs.promises.rename(parcial, destino))
+    .catch(() => fs.promises.rm(parcial, { force: true }).catch(() => undefined));
+  return { tipo: linhas[0].tipo, dados: linhas[0].dados };
+}
+
+/** A imagem enviada existe (no disco ou no banco)? */
+async function imagemExiste(nome) {
+  if (!NOME_DE_IMAGEM.test(nome ?? '')) return false;
+  if (fs.existsSync(path.join(pasta('imagens'), nome))) return true;
+  const [linhas] = await database().execute('SELECT 1 FROM arquivos_imagens WHERE nome = ? LIMIT 1', [nome]);
+  return linhas.length > 0;
+}
+
+/** GET /arquivos/imagens/:nome — do disco quando houver cache; senão, do banco. */
+async function servirImagem(req, res, next) {
+  const nome = req.params.nome;
+  if (!NOME_DE_IMAGEM.test(nome ?? '')) return res.status(404).end();
+  const cabecalhos = { 'Cache-Control': 'public, max-age=2592000, immutable' };
+  try {
+    const local = path.join(pasta('imagens'), nome);
+    if (fs.existsSync(local)) return res.sendFile(local, { headers: cabecalhos });
+    const imagem = await recuperarImagem(nome);
+    if (!imagem) return res.status(404).end();
+    return res.set({ ...cabecalhos, 'Content-Type': imagem.tipo }).send(imagem.dados);
+  } catch (error) {
+    return next(error);
+  }
 }
 
 module.exports = {
@@ -199,4 +263,7 @@ module.exports = {
   midiaExiste,
   duracaoDaMidia,
   removerArquivo,
+  guardarImagem,
+  imagemExiste,
+  servirImagem,
 };

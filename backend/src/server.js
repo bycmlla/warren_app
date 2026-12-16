@@ -10,10 +10,10 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 
 database.execute('SELECT 1')
   .then(() => {
-    console.log('Conexão com MySQL estabelecida.');
+    console.log('Conexão com PostgreSQL estabelecida.');
   })
   .catch((error) => {
-    console.error('Erro ao conectar ao MySQL:', error.code || error.name);
+    console.error('Erro ao conectar ao PostgreSQL:', error.code || error.name);
   });
 
 garantirPastas();
@@ -26,8 +26,14 @@ garantirPastas();
 const minutos = Number(process.env.UPLOAD_TIMEOUT_MIN);
 const requestTimeout = (Number.isFinite(minutos) && minutos > 0 ? minutos : 120) * 60 * 1000;
 
-http.createServer({ requestTimeout }, app).listen(port, () => {
-  console.log(`Backend rodando em http://localhost:${port}`);
+const servidor = http.createServer({ requestTimeout }, app);
+// Atrás do proxy do Render, conexões reaproveitadas não podem ser fechadas antes do proxy fechá-las
+// (o padrão do Node, 5 s, causa respostas 502 esporádicas).
+servidor.keepAliveTimeout = 65 * 1000;
+servidor.headersTimeout = 66 * 1000;
+
+servidor.listen(port, () => {
+  console.log(`Backend rodando na porta ${port}`);
 }).on('error', (error) => {
   console.error('Erro ao iniciar o backend:', error.message);
   process.exitCode = 1;

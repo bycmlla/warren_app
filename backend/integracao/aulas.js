@@ -109,7 +109,7 @@ test('aulas com vários vídeos, duração automática e progresso do aluno', as
   const bia = await criarUsuario('Bia', 'aluno');
   // Se há Termos de Uso em vigor, as alunas de teste já os aceitaram (o aceite é exigido para aulas).
   const [termo] = await consulta(
-    "SELECT id, versao, hash FROM documentos_legais WHERE tipo = 'termos' AND vigente_desde <= CURDATE() ORDER BY vigente_desde DESC, id DESC LIMIT 1",
+    "SELECT id, versao, hash FROM documentos_legais WHERE tipo = 'termos' AND vigente_desde <= CURRENT_DATE ORDER BY vigente_desde DESC, id DESC LIMIT 1",
   );
   if (termo) {
     for (const usuario of [ana, bia]) {

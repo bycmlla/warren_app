@@ -1,7 +1,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { TIPOS, pasta, garantirPastas, assinaturaValida, duracaoDaMidia } = require('../config/storage');
+const { TIPOS, pasta, garantirPastas, assinaturaValida, duracaoDaMidia, guardarImagem, removerArquivo } = require('../config/storage');
 const { prepararVideo } = require('../utils/prepararVideo');
 
 const megabytes = (bytes) => Math.round(bytes / 1024 / 1024);
@@ -32,7 +32,10 @@ function receberArquivo(req, res, tipo, concluir) {
   let inicio = Buffer.alloc(0);
   let encerrado = false;
 
-  const removerGravado = () => fs.rm(destino, { force: true }, () => undefined);
+  // Apaga o arquivo do disco e, no caso de imagens, também do banco.
+  const removerGravado = () => {
+    removerArquivo(tipo.pasta, nome).catch(() => undefined);
+  };
 
   const falhar = (status, corpo) => {
     if (encerrado) return;
@@ -69,11 +72,21 @@ function receberArquivo(req, res, tipo, concluir) {
         return falhar(415, { message: 'O conteúdo do arquivo não corresponde ao formato informado.' });
       }
       encerrado = true;
-      return fs.rename(parcial, destino, (error) => {
+      return fs.rename(parcial, destino, async (error) => {
         if (error) {
           console.error('Erro ao concluir upload:', error.code || error.name);
           fs.rm(parcial, { force: true }, () => undefined);
           return res.status(500).json({ message: 'Não foi possível salvar o arquivo.' });
+        }
+        // Imagens também vão para o banco: o disco do servidor não é permanente.
+        if (tipo.pasta === 'imagens') {
+          try {
+            await guardarImagem(nome);
+          } catch (falha) {
+            console.error('Erro ao guardar a imagem no banco:', falha.code || falha.name);
+            removerGravado();
+            return res.status(500).json({ message: 'Não foi possível salvar o arquivo.' });
+          }
         }
         if (concluir) return concluir(res, { nome, tamanho: recebido, falhar: removerGravado });
         if (tipo.pasta === 'imagens') {

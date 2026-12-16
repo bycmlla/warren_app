@@ -89,20 +89,20 @@ async function migrarVideosLegados() {
      WHERE ${legadas} AND NOT EXISTS (SELECT 1 FROM aula_videos v WHERE v.aula_id = a.id)`,
   );
   await database.query(
-    `INSERT IGNORE INTO progresso_videos (usuario_id, video_id, posicao_segundos, concluido, concluido_em)
+    `INSERT INTO progresso_videos (usuario_id, video_id, posicao_segundos, concluido, concluido_em)
      SELECT p.usuario_id, v.id, p.posicao_segundos, p.concluida, p.concluida_em
      FROM progresso_aulas p JOIN aulas a ON a.id = p.aula_id
      JOIN aula_videos v ON v.aula_id = a.id AND v.arquivo = a.arquivo
-     WHERE ${legadas}`,
+     WHERE ${legadas}
+     ON CONFLICT (usuario_id, video_id) DO NOTHING`,
   );
   await database.query(
-    `UPDATE progresso_aulas p JOIN aulas a ON a.id = p.aula_id
-     JOIN aula_videos v ON v.aula_id = a.id AND v.arquivo = a.arquivo
-     SET p.ultimo_video_id = v.id
-     WHERE ${legadas} AND p.ultimo_video_id IS NULL`,
+    `UPDATE progresso_aulas p SET ultimo_video_id = v.id
+     FROM aulas a JOIN aula_videos v ON v.aula_id = a.id AND v.arquivo = a.arquivo
+     WHERE a.id = p.aula_id AND ${legadas} AND p.ultimo_video_id IS NULL`,
   );
   const [resultado] = await database.query(
-    `UPDATE aulas a SET a.arquivo = NULL
+    `UPDATE aulas a SET arquivo = NULL
      WHERE ${legadas} AND EXISTS (SELECT 1 FROM aula_videos v WHERE v.aula_id = a.id AND v.arquivo = a.arquivo)`,
   );
   return resultado.affectedRows;

@@ -2,13 +2,13 @@ const database = require('../config/database');
 const { ErroRequisicao } = require('./http');
 
 // A data de vigência sai como texto 'AAAA-MM-DD', sem depender do fuso do servidor.
-const COLUNAS = "id, tipo, versao, DATE_FORMAT(vigente_desde, '%Y-%m-%d') AS vigente_desde, texto, hash, exige_novo_aceite";
+const COLUNAS = "id, tipo, versao, to_char(vigente_desde, 'YYYY-MM-DD') AS vigente_desde, texto, hash, exige_novo_aceite";
 
 // Versão em vigor de um documento ('termos' ou 'privacidade'): a mais recente já vigente.
 async function documentoVigente(tipo) {
   const [documentos] = await database.execute(
     `SELECT ${COLUNAS} FROM documentos_legais
-     WHERE tipo = ? AND vigente_desde <= CURDATE()
+     WHERE tipo = ? AND vigente_desde <= CURRENT_DATE
      ORDER BY vigente_desde DESC, id DESC LIMIT 1`,
     [tipo],
   );
@@ -28,7 +28,7 @@ async function situacaoDosTermos(usuarioId) {
   // Versão mais antiga cujo aceite ainda vale: a última que exigiu novo aceite.
   const [exigidas] = await database.execute(
     `SELECT id, vigente_desde FROM documentos_legais
-     WHERE tipo = 'termos' AND vigente_desde <= CURDATE() AND exige_novo_aceite = 1
+     WHERE tipo = 'termos' AND vigente_desde <= CURRENT_DATE AND exige_novo_aceite = 1
      ORDER BY vigente_desde DESC, id DESC LIMIT 1`,
   );
   const exigida = exigidas[0] ?? vigente;
@@ -36,7 +36,7 @@ async function situacaoDosTermos(usuarioId) {
   const [aceites] = await database.execute(
     `SELECT a.id, a.documento_id, a.versao, a.hash, a.aceito_em
      FROM aceites_termos a JOIN documentos_legais d ON d.id = a.documento_id
-     WHERE a.usuario_id = ? AND d.tipo = 'termos' AND d.vigente_desde <= CURDATE()
+     WHERE a.usuario_id = ? AND d.tipo = 'termos' AND d.vigente_desde <= CURRENT_DATE
        AND (d.vigente_desde > ? OR (d.vigente_desde = ? AND d.id >= ?))
      ORDER BY a.aceito_em DESC, a.id DESC LIMIT 1`,
     [usuarioId, exigida.vigente_desde, exigida.vigente_desde, exigida.id],

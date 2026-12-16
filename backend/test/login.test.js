@@ -80,7 +80,7 @@ test('POST /api/usuarios/login', async (t) => {
     let calls = 0;
     database.execute = async (sql, parameters) => {
       calls += 1;
-      assert.equal(sql, 'SELECT id, nome, email, telefone, foto_perfil, senha, tipo, status FROM usuarios WHERE email = ? LIMIT 1');
+      assert.equal(sql, 'SELECT id, nome, email, telefone, foto_perfil, senha, tipo, status FROM usuarios WHERE LOWER(email) = LOWER(?) LIMIT 1');
       assert.deepEqual(parameters, [credenciais.email]);
       return [[{ ...usuario, foto_perfil: 'https://example.com/foto.jpg', criado_em: 'valor privado' }]];
     };

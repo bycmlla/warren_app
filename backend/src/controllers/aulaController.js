@@ -248,11 +248,12 @@ const registrarProgressoDoVideo = rota(async (req, res) => {
     const ponto = video.duracao_segundos ? Math.min(posicao, video.duracao_segundos) : posicao;
     await conexao.execute(
       `INSERT INTO progresso_videos (usuario_id, video_id, posicao_segundos, concluido, concluido_em)
-       VALUES (?, ?, ?, ?, IF(?, NOW(), NULL))
-       ON DUPLICATE KEY UPDATE
-         posicao_segundos = VALUES(posicao_segundos),
-         concluido_em = IF(concluido = 0 AND VALUES(concluido) = 1, NOW(), concluido_em),
-         concluido = GREATEST(concluido, VALUES(concluido))`,
+       VALUES (?, ?, ?, ?, CASE WHEN ?::int = 1 THEN NOW() END)
+       ON CONFLICT (usuario_id, video_id) DO UPDATE SET
+         posicao_segundos = EXCLUDED.posicao_segundos,
+         concluido_em = CASE WHEN progresso_videos.concluido = 0 AND EXCLUDED.concluido = 1
+                             THEN NOW() ELSE progresso_videos.concluido_em END,
+         concluido = GREATEST(progresso_videos.concluido, EXCLUDED.concluido)`,
       [req.usuario.id, video.id, ponto, concluir, concluir],
     );
 
@@ -264,12 +265,13 @@ const registrarProgressoDoVideo = rota(async (req, res) => {
     // A aula guarda o último vídeo assistido (para reabrir nele) e a própria conclusão.
     await conexao.execute(
       `INSERT INTO progresso_aulas (usuario_id, aula_id, posicao_segundos, ultimo_video_id, concluida, concluida_em)
-       VALUES (?, ?, ?, ?, ?, IF(?, NOW(), NULL))
-       ON DUPLICATE KEY UPDATE
-         posicao_segundos = VALUES(posicao_segundos),
-         ultimo_video_id = VALUES(ultimo_video_id),
-         concluida_em = IF(concluida = 0 AND VALUES(concluida) = 1, NOW(), concluida_em),
-         concluida = VALUES(concluida)`,
+       VALUES (?, ?, ?, ?, ?, CASE WHEN ?::int = 1 THEN NOW() END)
+       ON CONFLICT (usuario_id, aula_id) DO UPDATE SET
+         posicao_segundos = EXCLUDED.posicao_segundos,
+         ultimo_video_id = EXCLUDED.ultimo_video_id,
+         concluida_em = CASE WHEN progresso_aulas.concluida = 0 AND EXCLUDED.concluida = 1
+                             THEN NOW() ELSE progresso_aulas.concluida_em END,
+         concluida = EXCLUDED.concluida`,
       [req.usuario.id, id, ponto, video.id, todos, todos],
     );
     return { videos, concluidos, todos, video, duracao, novaDuracao };
@@ -321,11 +323,12 @@ const registrarProgresso = rota(async (req, res) => {
   // Uma aula concluída permanece concluída, mesmo ao ser revista.
   await database.execute(
     `INSERT INTO progresso_aulas (usuario_id, aula_id, posicao_segundos, concluida, concluida_em)
-     VALUES (?, ?, ?, ?, IF(?, NOW(), NULL))
-     ON DUPLICATE KEY UPDATE
-       posicao_segundos = VALUES(posicao_segundos),
-       concluida_em = IF(concluida = 0 AND VALUES(concluida) = 1, NOW(), concluida_em),
-       concluida = GREATEST(concluida, VALUES(concluida))`,
+     VALUES (?, ?, ?, ?, CASE WHEN ?::int = 1 THEN NOW() END)
+     ON CONFLICT (usuario_id, aula_id) DO UPDATE SET
+       posicao_segundos = EXCLUDED.posicao_segundos,
+       concluida_em = CASE WHEN progresso_aulas.concluida = 0 AND EXCLUDED.concluida = 1
+                           THEN NOW() ELSE progresso_aulas.concluida_em END,
+       concluida = GREATEST(progresso_aulas.concluida, EXCLUDED.concluida)`,
     [req.usuario.id, id, posicao, concluir, concluir],
   );
 

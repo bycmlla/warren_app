@@ -35,7 +35,7 @@ async function recalcularTotais(cursoId) {
   await database.execute(
     `UPDATE cursos SET
        total_aulas = (SELECT COUNT(*) FROM aulas a JOIN modulos m ON m.id = a.modulo_id WHERE m.curso_id = ?),
-       duracao_minutos = (SELECT CEIL(COALESCE(SUM(a.duracao_segundos), 0) / 60)
+       duracao_minutos = (SELECT CEIL(COALESCE(SUM(a.duracao_segundos), 0) / 60.0)
                           FROM aulas a JOIN modulos m ON m.id = a.modulo_id WHERE m.curso_id = ?)
      WHERE id = ?`,
     [cursoId, cursoId, cursoId],

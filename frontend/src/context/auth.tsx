@@ -34,6 +34,8 @@ type AuthValue = {
 const AuthContext = createContext<AuthValue | null>(null);
 
 const RESTORE_TIMEOUT = 5000;
+/** Prazo de cada tentativa ao confirmar a sessão em segundo plano (o servidor pode estar acordando). */
+const BACKGROUND_TIMEOUT = 30000;
 const rejected = (error: unknown, ...statuses: number[]) =>
   error instanceof ApiError && error.status !== undefined && statuses.includes(error.status);
 
@@ -48,11 +50,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const token = await loadToken();
       if (token) {
         try {
-          const user = await fetchCurrentUser(token, RESTORE_TIMEOUT);
+          const user = await fetchCurrentUser(token, RESTORE_TIMEOUT, 0);
           if (active) setSession({ token, user });
         } catch (error) {
-          // Sessão expirada ou conta bloqueada: descarta. Sem conexão: mantém para a próxima abertura.
+          // Sessão expirada ou conta bloqueada: descarta.
           if (rejected(error, 401, 403)) await clearToken();
+          // Sem conexão ou servidor reiniciando: o app abre e a sessão é confirmada em segundo
+          // plano, sem exigir novo login (a menos que outra sessão tenha começado nesse meio-tempo).
+          else if (error instanceof ApiError && error.reason !== undefined) {
+            fetchCurrentUser(token, BACKGROUND_TIMEOUT)
+              .then((user) => {
+                if (active) setSession((current) => current ?? { token, user });
+              })
+              .catch(async (cause: unknown) => {
+                if (rejected(cause, 401, 403)) await clearToken();
+              });
+          }
         }
       }
       if (active) setReady(true);

@@ -51,7 +51,8 @@ const aceitarTermos = rota(async (req, res) => {
   }
 
   await database.execute(
-    'INSERT IGNORE INTO aceites_termos (usuario_id, documento_id, versao, hash) VALUES (?, ?, ?, ?)',
+    `INSERT INTO aceites_termos (usuario_id, documento_id, versao, hash) VALUES (?, ?, ?, ?)
+     ON CONFLICT (usuario_id, documento_id) DO NOTHING`,
     [req.usuario.id, vigente.id, vigente.versao, vigente.hash],
   );
   const [aceites] = await database.execute(

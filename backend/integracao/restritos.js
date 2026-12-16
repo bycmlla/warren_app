@@ -43,7 +43,7 @@ test('seleção de alunos, visibilidade privada e permissões compartilhadas', a
   const admin = await user('Admin', 'admin');
   const a = await user('AlunaA'), b = await user('AlunaB'), c = await user('AlunaC'), d = await user('AlunaD');
   const texto = `Termos isolados ${marca}`, hash = createHash('sha256').update(texto).digest('hex');
-  ids.documento = (await query("INSERT INTO documentos_legais (tipo,versao,vigente_desde,texto,hash) VALUES ('termos',?,CURDATE(),?,?)",
+  ids.documento = (await query("INSERT INTO documentos_legais (tipo,versao,vigente_desde,texto,hash) VALUES ('termos',?,CURRENT_DATE,?,?)",
     [String(Date.now()), texto, hash])).insertId;
   for (const aluno of [a, b, c, d]) {
     assert.equal((await call('POST', '/api/termos/aceite', aluno, { documentoId: ids.documento, hash, aceito: true })).status, 201);
@@ -64,7 +64,7 @@ test('seleção de alunos, visibilidade privada e permissões compartilhadas', a
     assert.equal(response.data.curso.status, 'rascunho');
     assert.equal(response.data.curso.tipoAcesso, 'restrito');
     assert.equal((await accesses(`cursoId=${course}`)).total, 2);
-    const [dates] = await query('SELECT TIMESTAMPDIFF(MONTH,inicio_em,expira_em) AS meses FROM matriculas WHERE usuario_id = ? AND curso_id = ?', [a, course]);
+    const [dates] = await query('SELECT (EXTRACT(YEAR FROM age(expira_em, inicio_em)) * 12 + EXTRACT(MONTH FROM age(expira_em, inicio_em)))::int AS meses FROM matriculas WHERE usuario_id = ? AND curso_id = ?', [a, course]);
     assert.equal(dates.meses, 12);
     const [forever] = await query('SELECT expira_em FROM matriculas WHERE usuario_id = ? AND curso_id = ?', [b, course]);
     assert.equal(forever.expira_em, null);
@@ -170,7 +170,7 @@ test('seleção de alunos, visibilidade privada e permissões compartilhadas', a
     assert.equal((await query('SELECT concluida FROM progresso_aulas WHERE usuario_id = ? AND aula_id = ?', [b, first]))[0].concluida, 1);
   });
   await t.test('vencimento e início futuro também impedem visibilidade e acesso', async () => {
-    for (const update of ["expira_em = DATE_SUB(NOW(), INTERVAL 1 DAY)", "expira_em = NULL, inicio_em = DATE_ADD(NOW(), INTERVAL 1 DAY)"]) {
+    for (const update of ["expira_em = NOW() - INTERVAL '1 day'", "expira_em = NULL, inicio_em = NOW() + INTERVAL '1 day'"]) {
       await query(`UPDATE matriculas SET ${update} WHERE usuario_id = ? AND curso_id = ?`, [c, course]);
       assert.ok(!(await mine(c)).some((item) => item.id === course)); assert.equal((await details(c)).status, 404);
       assert.equal((await call('GET', `/api/aulas/${demo}`, c)).status, 403);

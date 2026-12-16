@@ -74,7 +74,7 @@ function postFile<T>(
       if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
     };
     xhr.onerror = () =>
-      reject(new ApiError('Não foi possível enviar o arquivo. Verifique sua conexão e tente novamente.'));
+      reject(new ApiError('Não foi possível enviar o arquivo. Verifique sua conexão e tente novamente.', undefined, {}, 'offline'));
     xhr.onload = () => {
       let data: (T & { message?: string }) | null = null;
       try {
@@ -83,6 +83,9 @@ function postFile<T>(
         data = null;
       }
       if (xhr.status >= 200 && xhr.status < 300 && data) resolve(data);
+      // 502–504 sem mensagem da API: o servidor está reiniciando ou fora do ar.
+      else if ([502, 503, 504].includes(xhr.status) && !data?.message)
+        reject(new ApiError('O servidor está temporariamente indisponível. Tente enviar novamente em instantes.', xhr.status, {}, 'unavailable'));
       else reject(new ApiError(data?.message ?? 'Não foi possível enviar o arquivo.', xhr.status));
     };
 

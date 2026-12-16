@@ -3,7 +3,8 @@ const cors = require('cors');
 const usuarioRoutes = require('./routes/usuarioRoutes');
 const adminRoutes = require('./routes/adminRoutes');
 const catalogoRoutes = require('./routes/catalogoRoutes');
-const { pasta } = require('./config/storage');
+const { servirImagem } = require('./config/storage');
+const database = require('./config/database');
 
 const app = express();
 
@@ -14,12 +15,24 @@ app.get('/', (req, res) => {
   res.json({ message: 'Backend funcionando!' });
 });
 
+// Verificação de saúde (API + banco), usada para acordar o serviço e nos testes de produção.
+app.get('/api/saude', async (req, res) => {
+  try {
+    await database.execute('SELECT 1');
+    res.json({ api: 'ok', banco: 'ok' });
+  } catch (error) {
+    console.error('Banco indisponível na verificação de saúde:', error.code || error.name);
+    res.status(503).json({ api: 'ok', banco: 'indisponivel', message: 'Banco de dados indisponível.' });
+  }
+});
+
 app.use('/api/usuarios', usuarioRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api', catalogoRoutes);
 
 // Capas e banners são públicos; vídeos e áudios só saem por /api/aulas/:id/midia.
-app.use('/arquivos/imagens', express.static(pasta('imagens'), { index: false, maxAge: '30d', immutable: true }));
+// As imagens ficam no banco (o disco do Render não é permanente) com cache em disco.
+app.get('/arquivos/imagens/:nome', servirImagem);
 
 app.use((error, req, res, next) => {
   if (error.type === 'entity.parse.failed') {

@@ -130,10 +130,10 @@ const indicadoresCursos = rota(async (req, res) => {
   const [[linha]] = await database.execute(
     `SELECT
        COUNT(*) AS total,
-       COALESCE(SUM(status = 'publicado'), 0) AS publicados,
-       COALESCE(SUM(status = 'rascunho' OR status IS NULL), 0) AS rascunhos,
-       COALESCE(SUM(status = 'arquivado'), 0) AS arquivados,
-       COALESCE(SUM(destaque = 1), 0) AS destaques
+       COUNT(*) FILTER (WHERE status = 'publicado') AS publicados,
+       COUNT(*) FILTER (WHERE status = 'rascunho' OR status IS NULL) AS rascunhos,
+       COUNT(*) FILTER (WHERE status = 'arquivado') AS arquivados,
+       COUNT(*) FILTER (WHERE destaque = 1) AS destaques
      FROM cursos`,
   );
   res.json({
@@ -150,7 +150,7 @@ const indicadoresCursos = rota(async (req, res) => {
 const listarCursos = rota(async (req, res) => {
   const [cursos] = await database.execute(
     `SELECT ${COLUNAS} FROM cursos c LEFT JOIN categorias k ON k.id = c.categoria_id
-     ORDER BY c.criado_em DESC, c.id DESC`,
+     ORDER BY c.criado_em DESC NULLS LAST, c.id DESC`,
   );
   res.json({ cursos: cursos.map(paraResposta) });
 });

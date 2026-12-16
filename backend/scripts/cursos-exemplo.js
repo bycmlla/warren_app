@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const database = require('../src/config/database');
-const { garantirPastas, pasta } = require('../src/config/storage');
+const { garantirPastas, pasta, guardarImagem } = require('../src/config/storage');
 
 const CAPAS = path.join(__dirname, '..', '..', 'frontend', 'assets', 'Cursos');
 
@@ -75,15 +75,17 @@ async function guardarCapa(nome) {
   const conteudo = await fs.promises.readFile(path.join(CAPAS, nome));
   const arquivo = `${crypto.createHash('sha256').update(conteudo).digest('hex').slice(0, 32)}.png`;
   await fs.promises.writeFile(path.join(pasta('imagens'), arquivo), conteudo);
+  // O disco do servidor não é permanente: a imagem fica guardada também no banco.
+  await guardarImagem(arquivo);
   return `/arquivos/imagens/${arquivo}`;
 }
 
 async function idDaCategoria(conexao, { nome, icone }) {
-  const [existentes] = await conexao.execute('SELECT id FROM categorias WHERE nome = ? LIMIT 1', [nome]);
+  const [existentes] = await conexao.execute('SELECT id FROM categorias WHERE LOWER(nome) = LOWER(?) LIMIT 1', [nome]);
   if (existentes[0]) return existentes[0].id;
   const [resultado] = await conexao.execute(
     `INSERT INTO categorias (nome, icone, mostrar_home, ordem)
-     SELECT ?, ?, 1, COALESCE(MAX(ordem), 0) + 1 FROM categorias`,
+     VALUES (?, ?, 1, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM categorias))`,
     [nome, icone],
   );
   console.log(`Categoria criada: ${nome} (id ${resultado.insertId}).`);

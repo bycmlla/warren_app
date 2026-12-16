@@ -127,7 +127,11 @@ test('fluxo de compra, termos e liberação de cursos', async (t) => {
 
   const criarCurso = async (nome, campos) => {
     const dados = { titulo: `${nome} ${MARCA}`, descricao: 'Curso de teste.', status: 'publicado', ...campos };
-    const resultado = await consulta('INSERT INTO cursos SET ?', [dados]);
+    const colunas = Object.keys(dados);
+    const resultado = await consulta(
+      `INSERT INTO cursos (${colunas.join(', ')}) VALUES (${colunas.map(() => '?').join(', ')})`,
+      colunas.map((coluna) => dados[coluna]),
+    );
     ids.cursos.push(resultado.insertId);
     const modulo = await consulta("INSERT INTO modulos (curso_id, titulo, ordem) VALUES (?, 'Aulas', 1)", [resultado.insertId]);
     const aulas = [];
@@ -160,7 +164,7 @@ test('fluxo de compra, termos e liberação de cursos', async (t) => {
   const hash = createHash('sha256').update(texto).digest('hex');
   ids.documento = (
     await consulta(
-      "INSERT INTO documentos_legais (tipo, versao, vigente_desde, texto, hash) VALUES ('termos', ?, CURDATE(), ?, ?)",
+      "INSERT INTO documentos_legais (tipo, versao, vigente_desde, texto, hash) VALUES ('termos', ?, CURRENT_DATE, ?, ?)",
       [MARCA, texto, hash],
     )
   ).insertId;
@@ -172,8 +176,8 @@ test('fluxo de compra, termos e liberação de cursos', async (t) => {
   const matriculaDe = async (usuario, curso) =>
     (
       await consulta(
-        `SELECT m.*, TIMESTAMPDIFF(MONTH, inicio_em, expira_em) AS meses,
-                ABS(TIMESTAMPDIFF(SECOND, inicio_em, NOW())) AS idade_segundos
+        `SELECT m.*, (EXTRACT(YEAR FROM age(expira_em, inicio_em)) * 12 + EXTRACT(MONTH FROM age(expira_em, inicio_em)))::int AS meses,
+                ABS(EXTRACT(EPOCH FROM (NOW() - inicio_em)))::int AS idade_segundos
          FROM matriculas m WHERE usuario_id = ? AND curso_id = ?`,
         [usuario, curso.id],
       )
@@ -360,7 +364,7 @@ test('fluxo de compra, termos e liberação de cursos', async (t) => {
 
   await t.test('pagamento confirmado libera o curso e o prazo começa na confirmação', async () => {
     // O pedido foi "criado" há 10 dias: o prazo não pode contar a partir da criação.
-    await consulta('UPDATE pedidos SET criado_em = DATE_SUB(NOW(), INTERVAL 10 DAY) WHERE id = ?', [pedidoAna.id]);
+    await consulta(`UPDATE pedidos SET criado_em = NOW() - INTERVAL '10 days' WHERE id = ?`, [pedidoAna.id]);
     assert.equal((await notificar(pagamentoAna, `${MARCA}-aprovado`)).status, 200);
 
     const [pedido] = await pedidosDe(ana);
@@ -458,7 +462,7 @@ test('fluxo de compra, termos e liberação de cursos', async (t) => {
 
   // ---------- vencimento, reembolso e revogação
   await t.test('acesso vencido bloqueia a reprodução e preserva o progresso', async () => {
-    await consulta('UPDATE matriculas SET expira_em = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE usuario_id = ? AND curso_id = ?', [ana, pago.id]);
+    await consulta(`UPDATE matriculas SET expira_em = NOW() - INTERVAL '1 day' WHERE usuario_id = ? AND curso_id = ?`, [ana, pago.id]);
     const aula = await abrirAula(ana, pago.aulas[1]);
     assert.equal(aula.status, 403);
     assert.match(aula.dados.message, /prazo de acesso/);
@@ -585,7 +589,7 @@ test('fluxo de compra, termos e liberação de cursos', async (t) => {
 
   await t.test('uma nova versão dos termos que exige aceite volta a bloquear a compra', async () => {
     const novo = await consulta(
-      "INSERT INTO documentos_legais (tipo, versao, vigente_desde, texto, hash) VALUES ('termos', ?, CURDATE(), ?, ?)",
+      "INSERT INTO documentos_legais (tipo, versao, vigente_desde, texto, hash) VALUES ('termos', ?, CURRENT_DATE, ?, ?)",
       [`${MARCA}b`.slice(0, 20), `${texto} v2`, createHash('sha256').update(`${texto} v2`).digest('hex')],
     );
     try {

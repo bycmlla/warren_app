@@ -1,7 +1,5 @@
 const database = require('../config/database');
-const fs = require('node:fs');
-const path = require('node:path');
-const { midiaExiste, tipoDaMidia, duracaoDaMidia, URL_DE_IMAGEM, pasta } = require('../config/storage');
+const { midiaExiste, tipoDaMidia, duracaoDaMidia, URL_DE_IMAGEM, imagemExiste } = require('../config/storage');
 const { emTransacao } = require('../utils/acessos');
 const { linkSpotifyValido, recalcularTotais, removerMidiasSemUso, removerImagensSemUso } = require('../utils/cursos');
 const { ErroRequisicao, rota, idDaRota, texto, listaDeIds } = require('../utils/http');
@@ -67,7 +65,7 @@ async function camposDaAula(corpo) {
   const videos = [];
   if (campos.imagem_capa !== null) {
     const nome = URL_DE_IMAGEM.exec(campos.imagem_capa)?.[1];
-    if (!nome || !fs.existsSync(path.join(pasta('imagens'), nome))) throw new ErroRequisicao(400, 'Envie uma imagem válida para a capa da aula.');
+    if (!nome || !(await imagemExiste(nome))) throw new ErroRequisicao(400, 'Envie uma imagem válida para a capa da aula.');
   }
 
   if (!TIPOS_DE_AULA.includes(campos.tipo)) throw new ErroRequisicao(400, 'Selecione o tipo de mídia da aula.');
@@ -167,13 +165,13 @@ async function salvarVideos(conexao, aulaId, videos) {
     // Um vídeo novo exige sua própria conclusão; remover um pendente pode completar a aula.
     await conexao.execute(
       `UPDATE progresso_aulas p SET
-         concluida_em = IF(NOT EXISTS (SELECT 1 FROM aula_videos v
-           LEFT JOIN progresso_videos pv ON pv.video_id = v.id AND pv.usuario_id = p.usuario_id
-           WHERE v.aula_id = p.aula_id AND COALESCE(pv.concluido, 0) = 0),
-           COALESCE(p.concluida_em, NOW()), NULL),
-         concluida = NOT EXISTS (SELECT 1 FROM aula_videos v
+         concluida_em = CASE WHEN NOT EXISTS (SELECT 1 FROM aula_videos v
            LEFT JOIN progresso_videos pv ON pv.video_id = v.id AND pv.usuario_id = p.usuario_id
            WHERE v.aula_id = p.aula_id AND COALESCE(pv.concluido, 0) = 0)
+           THEN COALESCE(p.concluida_em, NOW()) END,
+         concluida = CASE WHEN NOT EXISTS (SELECT 1 FROM aula_videos v
+           LEFT JOIN progresso_videos pv ON pv.video_id = v.id AND pv.usuario_id = p.usuario_id
+           WHERE v.aula_id = p.aula_id AND COALESCE(pv.concluido, 0) = 0) THEN 1 ELSE 0 END
        WHERE p.aula_id = ?`,
       [aulaId],
     );
@@ -199,7 +197,7 @@ async function reordenar(tabela, coluna, donoId, ids) {
     throw new ErroRequisicao(409, 'A lista mudou. Atualize a tela e tente novamente.');
   }
   await database.query(
-    `UPDATE ${tabela} SET ordem = CASE id ${ids.map(() => 'WHEN ? THEN ?').join(' ')} END WHERE id IN (?)`,
+    `UPDATE ${tabela} SET ordem = CASE id ${ids.map(() => 'WHEN ? THEN ?::int').join(' ')} END WHERE id IN (?)`,
     [...ids.flatMap((id, indice) => [id, indice + 1]), ids],
   );
 }
@@ -210,7 +208,7 @@ const criarModulo = rota(async (req, res) => {
   const campos = camposDoModulo(req.body || {});
   const [resultado] = await database.execute(
     `INSERT INTO modulos (curso_id, titulo, descricao, ordem)
-     SELECT ?, ?, ?, COALESCE(MAX(ordem), 0) + 1 FROM modulos WHERE curso_id = ?`,
+     VALUES (?, ?, ?, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM modulos WHERE curso_id = ?))`,
     [cursoId, campos.titulo, campos.descricao, cursoId],
   );
   res.status(201).json({ modulo: { id: resultado.insertId, ...campos, aulas: [] } });
@@ -270,7 +268,7 @@ const criarAula = rota(async (req, res) => {
   const aulaId = await emTransacao(async (conexao) => {
     const [resultado] = await conexao.execute(
       `INSERT INTO aulas (modulo_id, titulo, descricao, imagem_capa, tipo, arquivo, link_externo, duracao_segundos, demonstrativa, ordem)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(MAX(ordem), 0) + 1 FROM aulas WHERE modulo_id = ?`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM aulas WHERE modulo_id = ?))`,
       [
         moduloId,
         campos.titulo,

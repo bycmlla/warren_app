@@ -6,7 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 require('dotenv').config({ path: path.join(__dirname, '../.env'), quiet: true });
-const mysql = require('mysql2/promise');
+const { Pool } = require('pg');
+const { spawnSync } = require('node:child_process');
 const express = require('express');
 const bcrypt = require('bcrypt');
 const workspace = path.resolve(__dirname, '../..');
@@ -15,38 +16,34 @@ const experience = process.argv.includes('--experiencia');
 const pause = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
 async function main() {
-  const source = process.env.DB_NAME || 'joanalia';
   const target = `joanalia_web_${process.pid}_${randomBytes(5).toString('hex')}`;
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'joanalia-web-'));
   let connection, pool, api, web, browser, cdp, created = false;
   try {
-    connection = await mysql.createConnection({ host: process.env.DB_HOST || 'localhost',
-      port: Number(process.env.DB_PORT || 3306), user: process.env.DB_USER || 'root', password: process.env.DB_PASSWORD || '' });
-    const [tables] = await connection.query('SHOW FULL TABLES FROM ?? WHERE Table_type = ?', [source, 'BASE TABLE']);
-    const names = tables.map((row) => Object.values(row)[0]);
+    // Banco PostgreSQL de DATABASE_URL: a validação usa um esquema temporário e não toca no public.
+    const url = process.env.DATABASE_URL;
+    assert.ok(url, 'Defina DATABASE_URL no .env.');
+    const local = ['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !new URL(url).hostname.includes('.');
+    connection = new Pool({ connectionString: url, ssl: local ? false : { rejectUnauthorized: false }, max: 1 });
+    const { rows: tables } = await connection.query(
+      "SELECT table_name AS nome FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1");
+    const names = tables.map((row) => row.nome);
     const snapshot = async () => {
       const result = {};
       for (const name of names) {
-        const [rows] = await connection.query('SELECT * FROM ??.??', [source, name]);
+        const { rows } = await connection.query(`SELECT * FROM public.${name}`);
         result[name] = { count: rows.length, hash: createHash('sha256').update(JSON.stringify(rows.map(JSON.stringify).sort())).digest('hex') };
       }
       return result;
     };
     const before = await snapshot();
-    assert.notEqual(source, target);
     assert.match(target, /^joanalia_web_\d+_[a-f0-9]{10}$/);
-    await connection.query('CREATE DATABASE ?? CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci', [target]);
+    await connection.query(`CREATE SCHEMA ${target}`);
     created = true;
-    await connection.query('USE ??', [target]);
-    await connection.query('SET FOREIGN_KEY_CHECKS = 0');
-    for (const name of names) {
-      const [definitions] = await connection.query('SHOW CREATE TABLE ??.??', [source, name]);
-      const ddl = definitions[0]['Create Table'];
-      assert.ok(!ddl.includes(`REFERENCES \`${source}\`.`));
-      await connection.query(ddl);
-    }
-    await connection.query('SET FOREIGN_KEY_CHECKS = 1');
-    process.env.DB_NAME = target;
+    const prepared = spawnSync(process.execPath, ['scripts/migrar.js'], {
+      cwd: path.resolve(__dirname, '..'), env: { ...process.env, DB_SCHEMA: target }, stdio: 'inherit' });
+    assert.equal(prepared.status, 0, 'Não foi possível criar a estrutura no esquema temporário.');
+    process.env.DB_SCHEMA = target;
     process.env.STORAGE_DIR = path.join(temporary, 'storage');
     process.env.JWT_SECRET = 'segredo-exclusivo-da-validacao-web-isolada';
     const app = require('../src/app');
@@ -308,7 +305,7 @@ async function main() {
     if (api) { api.closeAllConnections(); await new Promise((resolve) => api.close(resolve)); }
     if (web) { web.closeAllConnections(); await new Promise((resolve) => web.close(resolve)); }
     if (pool) await pool.end();
-    try { if (created) await connection.query('DROP DATABASE ??', [target]); }
+    try { if (created) await connection.query(`DROP SCHEMA ${target} CASCADE`); }
     finally {
       if (connection) await connection.end();
       const resolved = fs.realpathSync(temporary);

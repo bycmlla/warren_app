@@ -1,17 +1,13 @@
 # Backend Joanalia
 
-API Node.js + Express com MySQL usando `mysql2/promise`.
+API Node.js + Express com PostgreSQL (driver `pg`), publicada no Render.
 
 ## Executar
 
 Na pasta `backend`, instale as dependências com `npm install` e configure o `.env`:
 
 ```ini
-DB_HOST=localhost
-DB_PORT=3306
-DB_USER=root
-DB_PASSWORD=
-DB_NAME=joanalia
+DATABASE_URL="postgresql://USUARIO:SENHA@HOST/BANCO"
 PORT=3000
 JWT_SECRET=
 JWT_EXPIRES_IN=7d
@@ -19,9 +15,11 @@ JWT_EXPIRES_IN=7d
 
 `JWT_SECRET` assina as sessões e deve ter pelo menos 32 caracteres aleatórios; gere um valor com `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`. Não versione esse valor: trocá-lo invalida todas as sessões abertas. `JWT_EXPIRES_IN` define a validade da sessão (padrão `7d`). Sem um `JWT_SECRET` válido o login responde `500` e nenhuma sessão é emitida.
 
-O MySQL deve estar em execução, o banco `joanalia` deve existir e as credenciais devem permitir acesso a ele. Se o MySQL retornar `ER_ACCESS_DENIED_ERROR`, ajuste as credenciais no `.env` conforme a configuração local do MySQL.
+`DATABASE_URL` aponta para o PostgreSQL. No Web Service do Render, configure a *Internal Database URL* nas variáveis de ambiente do serviço; no computador (migração, testes e scripts), use a *External Database URL*. O SSL é ativado automaticamente para endereços externos. As datas são gravadas como `TIMESTAMPTZ` e a sessão do banco usa o fuso `America/Sao_Paulo` (ajustável por `DB_TIMEZONE`).
 
-O cadastro usa `id` (auto incremento), `nome`, `email`, `senha` e `telefone` na tabela `usuarios`. Nome, e-mail e senha são obrigatórios; telefone é opcional. O e-mail precisa ter um índice `UNIQUE` para impedir duplicidades, inclusive em cadastros simultâneos. Se a tabela ainda não existir, execute o arquivo `sql/usuarios.sql` no banco `joanalia`. O arquivo não é executado automaticamente e não modifica tabelas existentes.
+`src/config/database.js` mantém a interface usada pelo código (`execute`/`query` devolvendo `[linhas]`, `insertId`, `affectedRows`, `getConnection`): converte os marcadores `?` em `$1, $2…`, expande listas em `IN (?)`, devolve o `id` gerado nos `INSERT` e traduz a violação de unicidade (`23505`) para `ER_DUP_ENTRY`. E-mail e nome de categoria são únicos sem diferenciar maiúsculas, e as buscas ignoram maiúsculas e acentos, como na colação do MySQL usado antes.
+
+O cadastro usa `id` (gerado), `nome`, `email`, `senha` e `telefone` na tabela `usuarios`. Nome, e-mail e senha são obrigatórios; telefone é opcional. O índice único `usuarios_email_unique` (sobre `LOWER(email)`) impede duplicidades, inclusive em cadastros simultâneos. A estrutura completa é criada por `npm run migrar`.
 
 ```powershell
 npm run dev
@@ -29,9 +27,9 @@ npm run dev
 
 Para executar sem o nodemon, use `npm start`.
 
-O servidor testa a conexão MySQL na inicialização e informa o resultado no terminal, sem exibir credenciais. Após atualizar a configuração do nodemon, reinicie `npm run dev` uma vez; a partir daí, alterações salvas no `.env` também reiniciam o servidor e recarregam a conexão.
+O servidor testa a conexão com o PostgreSQL na inicialização e informa o resultado no terminal, sem exibir credenciais. Após atualizar a configuração do nodemon, reinicie `npm run dev` uma vez; a partir daí, alterações salvas no `.env` também reiniciam o servidor e recarregam a conexão.
 
-As colunas esperadas são `nome VARCHAR(150) NOT NULL`, `email VARCHAR(150) NOT NULL`, `senha VARCHAR(255) NOT NULL` e `telefone VARCHAR(30) NULL`. A senha é armazenada como hash bcrypt com custo 12 e não aparece na resposta da API. O cadastro público sempre grava `tipo = 'aluno'` e ignora qualquer `tipo`, `role` ou `status` enviado no corpo da requisição. A coluna `tipo ENUM('aluno', 'admin')` define a permissão: a API expõe `aluno` como `role: "USER"` e `admin` como `role: "ADMIN"`.
+As colunas são `nome VARCHAR(150) NOT NULL`, `email VARCHAR(150) NOT NULL`, `senha VARCHAR(255) NOT NULL` e `telefone VARCHAR(30) NULL`. A senha é armazenada como hash bcrypt com custo 12 e não aparece na resposta da API. O cadastro público sempre grava `tipo = 'aluno'` e ignora qualquer `tipo`, `role` ou `status` enviado no corpo da requisição. A coluna `tipo` (`'aluno'` ou `'admin'`) define a permissão: a API expõe `aluno` como `role: "USER"` e `admin` como `role: "ADMIN"`.
 
 ## Cadastrar usuário
 
@@ -132,13 +130,21 @@ Para confirmar, consulte `SELECT id, nome, email, tipo, status FROM usuarios WHE
 
 ## Banco de dados
 
-Além de `usuarios` e `cursos`, a aplicação usa as tabelas `categorias`, `modulos`, `aulas`, `aula_videos`, `progresso_videos`, `progresso_aulas` e `matriculas`, e as colunas `cursos.categoria_id`, `cursos.secao` e `cursos.progressao_sequencial`. Para criá-las:
+A estrutura completa do PostgreSQL está em `sql/schema-postgres.sql`. Para criá-la ou completá-la:
 
 ```powershell
 npm run migrar
 ```
 
-O comando é idempotente (pode ser executado mais de uma vez) e só acrescenta estrutura: nenhuma tabela, coluna ou linha existente é removida. A coluna de texto `cursos.categoria` é mantida como legado; os valores existentes viram categorias cadastradas.
+O comando é idempotente (pode ser executado mais de uma vez) e só acrescenta estrutura: nenhuma tabela, coluna ou linha existente é removida. A coluna de texto `cursos.categoria` é mantida como legado.
+
+Para copiar os dados do MySQL antigo para o PostgreSQL (com o MySQL local em execução e `DATABASE_URL` apontando para a *External Database URL*):
+
+```powershell
+npm run copiar-mysql
+```
+
+O script cria a estrutura, copia todas as tabelas (linhas já existentes no destino são mantidas), ajusta os geradores de `id`, copia as imagens de `storage/imagens` para o banco e mostra a contagem de linhas de cada tabela nos dois bancos. O MySQL não é alterado. `sql/schema-completo.sql` é o esquema MySQL antigo, mantido só como referência.
 
 - `cursos.secao`: seção da Home (`para-voce`, `metodo`, `praticas`, `modulos`) ou `NULL` (só em Explorar). É independente da categoria.
 - `aulas.tipo`: `video`, `audio` ou `spotify`. Áudio guarda o arquivo em `aulas.arquivo`; Spotify guarda o endereço em `aulas.link_externo`. Vídeos ficam em `aula_videos`, com ID estável, título, arquivo, duração automática e ordem.
@@ -154,14 +160,14 @@ O comando é idempotente (pode ser executado mais de uma vez) e só acrescenta e
 
 ## Arquivos enviados
 
-Imagens, vídeos e áudios ficam em disco, na pasta `storage/` (ou em `STORAGE_DIR`, se definido), nunca no MySQL:
+Imagens, vídeos e áudios são gravados em disco, na pasta `storage/` (ou em `STORAGE_DIR`, se definido):
 
-- `storage/imagens/`: capas e banners, públicos em `/arquivos/imagens/<arquivo>`.
+- `storage/imagens/`: capas, banners e fotos de perfil, públicos em `/arquivos/imagens/<arquivo>`. Como o disco do Render é apagado a cada deploy ou reinício, cada imagem enviada também é guardada no PostgreSQL (tabela `arquivos_imagens`); o disco funciona como cache e é refeito a partir do banco quando a imagem é pedida.
 - `storage/midias/`: vídeos e áudios das aulas. Exigem acesso à aula, via `GET /api/aulas/:id/midia` ou `GET /api/aulas/:id/videos/:videoId/midia`, com suporte a `Range`.
 
 `POST /api/admin/uploads/:tipo` (`imagem`, `video` ou `audio`) recebe o arquivo como corpo bruto da requisição, com o `Content-Type` do arquivo, e grava em disco conforme chega. O formato é conferido pelo tipo declarado e pelos primeiros bytes do arquivo. Limites padrão: 8 MB (imagem), 200 MB (áudio) e 1024 MB (vídeo), ajustáveis por `UPLOAD_MAX_IMAGEM_MB`, `UPLOAD_MAX_AUDIO_MB` e `UPLOAD_MAX_VIDEO_MB`. O envio de um arquivo pode levar até 2 horas (`UPLOAD_TIMEOUT_MIN`); o padrão do Node, de 5 minutos, interrompia vídeos grandes em conexões lentas. Atrás de um proxy (Nginx, por exemplo), ajuste também o limite de tamanho e o tempo de envio dele. Resposta `201`: `{ arquivo, tamanho, url? }`.
 
-Faça backup de `storage/` junto com o banco e não versione a pasta. Este armazenamento atende desenvolvimento e um servidor único; para vídeos grandes e muitos alunos, o indicado é armazenamento de objetos com CDN ou uma plataforma de vídeo (envio retomável, transcodificação e streaming adaptativo não são feitos aqui).
+**No Render, vídeos e áudios enviados ficam só no disco do serviço e se perdem a cada deploy ou reinício**, a menos que o serviço tenha um *Persistent Disk* montado em `STORAGE_DIR`. Faça backup de `storage/` junto com o banco e não versione a pasta. Este armazenamento atende desenvolvimento e um servidor único; para vídeos grandes e muitos alunos, o indicado é armazenamento de objetos com CDN ou uma plataforma de vídeo (envio retomável, transcodificação e streaming adaptativo não são feitos aqui).
 
 ## Conteúdos
 
@@ -255,10 +261,10 @@ Não existe rota que altere a situação de um pagamento. Um curso com compras o
 
 ## Testes
 
-Execute `npm test`. Os testes fazem requisições HTTP à aplicação com o acesso ao banco simulado; não inserem dados no MySQL. A conexão real depende das credenciais e da estrutura da tabela local.
+Execute `npm test`. Os testes fazem requisições HTTP à aplicação com o acesso ao banco simulado; não inserem dados no banco.
 
-`npm run test:integracao:isolada` executa as suítes comercial, de cursos restritos e de aulas em um banco temporário, clonando somente o esquema do banco do `.env` e usando armazenamento temporário. Confere contagens e hashes do conteúdo original antes e depois, e remove o banco temporário ao finalizar. O usuário do MySQL precisa poder criar e remover esse banco temporário.
+`npm run test:integracao:isolada` executa todas as suítes de integração (comercial, cursos restritos, aulas, foto de perfil e banners) num esquema PostgreSQL temporário do banco de `DATABASE_URL`, criado vazio a partir de `sql/schema-postgres.sql`, com armazenamento temporário. Confere contagens e hashes do esquema `public` antes e depois e apaga o esquema temporário ao finalizar. Para rodar só alguns arquivos: `node scripts/testar-integracao-isolada.js integracao/comercial.js`.
 
-`node scripts/validar-aulas-web.js` valida reprodução real no Edge headless, retomada, conclusão e falhas de conexão. Usa banco, armazenamento e perfil do navegador temporários; não encerra os servidores existentes. Antes, exporte o frontend para `validacao-aulas/web`: `expo export --platform web --output-dir ../validacao-aulas/web` usando o executável local em `frontend/node_modules/.bin`. O teste usa um MP4 real do armazenamento original apenas como fixture de leitura.
+`node scripts/validar-aulas-web.js` valida reprodução real no Edge headless, retomada, conclusão e falhas de conexão. Usa um esquema PostgreSQL, armazenamento e perfil do navegador temporários; não encerra os servidores existentes. Antes, exporte o frontend para `validacao-aulas/web`: `expo export --platform web --output-dir ../validacao-aulas/web` usando o executável local em `frontend/node_modules/.bin`. O teste usa um MP4 real do armazenamento original apenas como fixture de leitura.
 
 `npm run test:integracao` executa as mesmas suítes diretamente contra o banco do `.env`, usando o provedor falso somente nos testes comerciais. Ele cria alunos, cursos e uma versão de teste dos termos com marcador próprio e apaga seus registros ao terminar. Use esse comando somente quando o `.env` já apontar para um banco exclusivo de testes; durante a execução, a versão de teste dos termos fica em vigor.

@@ -52,7 +52,7 @@ function validar({ nome, email, senha }) {
 async function criarAdmin() {
   const { nome, email, senha } = validar(await lerDados());
 
-  const [existentes] = await database.execute('SELECT id, tipo FROM usuarios WHERE email = ? LIMIT 1', [email]);
+  const [existentes] = await database.execute('SELECT id, tipo FROM usuarios WHERE LOWER(email) = LOWER(?) LIMIT 1', [email]);
   if (existentes[0]) {
     if (existentes[0].tipo === 'admin') {
       console.log(`A conta administrativa ${email} já existe. Nenhuma alteração foi feita.`);

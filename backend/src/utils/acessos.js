@@ -13,7 +13,10 @@ const SITUACAO = `CASE
   WHEN m.expira_em IS NOT NULL AND m.expira_em <= NOW() THEN 'vencido'
   WHEN m.inicio_em IS NOT NULL AND m.inicio_em > NOW() THEN 'agendado'
   ELSE 'ativo' END`;
-const DIAS_RESTANTES = 'IF(m.expira_em IS NULL, NULL, GREATEST(DATEDIFF(m.expira_em, NOW()), 0))';
+// Dias de calendário até o vencimento (no fuso da sessão do banco), nunca negativo.
+const DIAS_RESTANTES = 'CASE WHEN m.expira_em IS NULL THEN NULL ELSE GREATEST(m.expira_em::date - CURRENT_DATE, 0) END';
+// VALIDA como 1/0, para colunas lidas pelo código (as condições usam VALIDA diretamente).
+const VALIDA_NUMERO = `CASE WHEN ${VALIDA} THEN 1 ELSE 0 END`;
 
 /**
  * Situação de um usuário diante de um curso (que precisa trazer id, status e tipo_acesso):
@@ -33,7 +36,7 @@ async function situacaoDeAcesso(usuario, curso) {
   if (curso.tipo_acesso === 'gratuito') return { estado: 'liberado', ...semMatricula };
 
   const [matriculas] = await database.execute(
-    `SELECT m.origem, m.inicio_em, m.expira_em, ${VALIDA} AS valida, ${SITUACAO} AS situacao,
+    `SELECT m.origem, m.inicio_em, m.expira_em, ${VALIDA_NUMERO} AS valida, ${SITUACAO} AS situacao,
             ${DIAS_RESTANTES} AS dias_restantes
      FROM matriculas m WHERE m.usuario_id = ? AND m.curso_id = ? LIMIT 1`,
     [usuario.id, curso.id],
@@ -78,16 +81,18 @@ function acessoPublico({ estado, motivo, matricula, pedidoId }) {
 async function concederAcesso(conexao, { usuarioId, cursoId, origem, pedidoId = null, adminId = null, inicio = null, meses }) {
   await conexao.execute(
     `INSERT INTO matriculas (usuario_id, curso_id, origem, pedido_id, concedido_por, inicio_em, expira_em)
-     VALUES (?, ?, ?, ?, ?, COALESCE(?, NOW()), IF(? IS NULL, NULL, DATE_ADD(COALESCE(?, NOW()), INTERVAL ? MONTH)))
-     ON DUPLICATE KEY UPDATE
-       origem = VALUES(origem), pedido_id = VALUES(pedido_id), concedido_por = VALUES(concedido_por),
-       inicio_em = VALUES(inicio_em), expira_em = VALUES(expira_em),
+     VALUES (?, ?, ?, ?::int, ?::int, COALESCE(?::timestamptz, NOW()),
+       CASE WHEN ?::int IS NULL THEN NULL
+            ELSE COALESCE(?::timestamptz, NOW()) + make_interval(months => ?::int) END)
+     ON CONFLICT (usuario_id, curso_id) DO UPDATE SET
+       origem = EXCLUDED.origem, pedido_id = EXCLUDED.pedido_id, concedido_por = EXCLUDED.concedido_por,
+       inicio_em = EXCLUDED.inicio_em, expira_em = EXCLUDED.expira_em,
        revogado_em = NULL, revogado_por = NULL, motivo_revogacao = NULL`,
     [usuarioId, cursoId, origem, pedidoId, adminId, inicio, meses, inicio, meses ?? 0],
   );
   await conexao.execute(
     `INSERT INTO historico_acessos (usuario_id, curso_id, acao, admin_id, pedido_id, inicio_em, expira_em)
-     SELECT usuario_id, curso_id, ?, ?, ?, inicio_em, expira_em FROM matriculas
+     SELECT usuario_id, curso_id, ?::varchar, ?::int, ?::int, inicio_em, expira_em FROM matriculas
      WHERE usuario_id = ? AND curso_id = ?`,
     [origem === 'compra' ? 'liberacao_compra' : 'liberacao_manual', adminId, pedidoId, usuarioId, cursoId],
   );
@@ -100,7 +105,7 @@ async function concederAcesso(conexao, { usuarioId, cursoId, origem, pedidoId = 
 async function revogarAcesso(conexao, { usuarioId, cursoId, adminId = null, pedidoId = null, motivo }) {
   const [resultado] = await conexao.execute(
     `UPDATE matriculas SET revogado_em = NOW(), revogado_por = ?, motivo_revogacao = ?
-     WHERE usuario_id = ? AND curso_id = ? AND revogado_em IS NULL AND (? IS NULL OR pedido_id = ?)`,
+     WHERE usuario_id = ? AND curso_id = ? AND revogado_em IS NULL AND (?::int IS NULL OR pedido_id = ?::int)`,
     [adminId, motivo, usuarioId, cursoId, pedidoId, pedidoId],
   );
   if (resultado.affectedRows === 0) return false;
@@ -141,13 +146,16 @@ async function liberarAcessoManual(conexao, { usuarioId, cursoId, prazoMeses, in
   }
   // Repetir a seleção sem mudar as condições não renova o prazo nem duplica o histórico.
   const [atuais] = await conexao.execute(
-    `SELECT ${VALIDA} AS valida FROM matriculas m WHERE m.usuario_id = ? AND m.curso_id = ? FOR UPDATE`,
+    `SELECT ${VALIDA_NUMERO} AS valida FROM matriculas m WHERE m.usuario_id = ? AND m.curso_id = ? FOR UPDATE`,
     [usuarioId, cursoId],
   );
   if (atuais[0]?.valida === 1 && prazoMeses === undefined && inicio === null) return;
   const meses = prazoMeses === undefined ? cursos[0].prazo_acesso_meses : prazoMeses;
   if (inicio !== null && meses !== null) {
-    const [[{ vencido }]] = await conexao.execute('SELECT DATE_ADD(?, INTERVAL ? MONTH) <= NOW() AS vencido', [inicio, meses]);
+    const [[{ vencido }]] = await conexao.execute(
+      'SELECT CASE WHEN ?::timestamptz + make_interval(months => ?::int) <= NOW() THEN 1 ELSE 0 END AS vencido',
+      [inicio, meses],
+    );
     if (vencido === 1) throw new ErroRequisicao(400, 'Com essa data de início, o acesso já estaria vencido.');
   }
   await concederAcesso(conexao, { usuarioId, cursoId, origem: 'manual', adminId, inicio, meses });

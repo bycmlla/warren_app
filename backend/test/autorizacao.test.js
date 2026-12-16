@@ -142,7 +142,7 @@ test('autenticação e autorização', async (t) => {
       assert.match(sql, /status = 'publicado'/);
       assert.match(sql, /status = 'rascunho' OR status IS NULL/);
       assert.match(sql, /destaque = 1/);
-      // O MySQL devolve SUM() como texto decimal.
+      // Contagens podem chegar como texto (o código converte com Number()).
       return [[{ total: 7, publicados: '3', rascunhos: '2', arquivados: '2', destaques: '1' }]];
     });
     let response = await get('/api/admin/cursos/indicadores', bearer(admin.id));
@@ -161,7 +161,7 @@ test('autenticação e autorização', async (t) => {
   await t.test('GET /api/admin/cursos lista os cursos com os campos da listagem', async () => {
     const atualizado = '2026-01-02T00:00:00.000Z';
     bancoAdmin(admin, (sql) => {
-      assert.match(sql, /FROM cursos c LEFT JOIN categorias k ON k\.id = c\.categoria_id\s+ORDER BY c\.criado_em DESC, c\.id DESC/);
+      assert.match(sql, /FROM cursos c LEFT JOIN categorias k ON k\.id = c\.categoria_id\s+ORDER BY c\.criado_em DESC NULLS LAST, c\.id DESC/);
       return [[
         { id: 2, titulo: 'Curso B', subtitulo: null, descricao: 'Texto', instrutora: 'Joana', imagem_capa: '/arquivos/imagens/b.jpg', imagem_banner: null, categoria_id: 5, categoria: 'Energia', secao: 'praticas', destaque: 1, tipo_acesso: 'pago', preco_centavos: 29700, pix_habilitado: 1, pix_desconto_percentual: '5.00', cartao_habilitado: 1, cartao_max_parcelas: 12, cartao_parcelas_sem_juros: 3, prazo_acesso_meses: 12, progressao_sequencial: 1, status: 'publicado', total_aulas: 3, duracao_minutos: 12, atualizado_em: atualizado, senha: 'não listada' },
         { id: 1, titulo: 'Curso A', subtitulo: 'Sub', descricao: null, instrutora: null, imagem_capa: null, imagem_banner: null, categoria_id: null, categoria: null, secao: null, destaque: null, tipo_acesso: 'gratuito', preco_centavos: null, pix_habilitado: 0, pix_desconto_percentual: '0.00', cartao_habilitado: 0, cartao_max_parcelas: 1, cartao_parcelas_sem_juros: 1, prazo_acesso_meses: null, progressao_sequencial: 0, status: null, total_aulas: null, duracao_minutos: null, atualizado_em: atualizado },

@@ -51,7 +51,11 @@ test('carrossel de banners da página inicial', async (t) => {
   t.after(async () => {
     await limpar();
     for (const linha of guardadoBanners) {
-      await consulta('INSERT INTO banners_home SET ?', [linha]);
+      const colunas = Object.keys(linha);
+      await consulta(
+        `INSERT INTO banners_home (${colunas.join(', ')}) VALUES (${colunas.map(() => '?').join(', ')})`,
+        colunas.map((coluna) => linha[coluna]),
+      );
     }
     for (const linha of guardadoConfig) {
       await consulta('INSERT INTO configuracoes (chave, valor) VALUES (?, ?)', [linha.chave, typeof linha.valor === 'string' ? linha.valor : JSON.stringify(linha.valor)]);

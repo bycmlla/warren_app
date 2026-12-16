@@ -41,7 +41,7 @@ async function redefinirSenha() {
   const { email, senha } = await lerDados();
   validarSenha(senha);
 
-  const [contas] = await database.execute('SELECT id, tipo FROM usuarios WHERE email = ? LIMIT 1', [email]);
+  const [contas] = await database.execute('SELECT id, tipo FROM usuarios WHERE LOWER(email) = LOWER(?) LIMIT 1', [email]);
   if (!contas[0]) {
     console.error(`Nenhuma conta encontrada com o e-mail ${email}. Nenhuma alteração foi feita.`);
     return 1;

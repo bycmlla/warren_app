@@ -96,7 +96,8 @@ async function loginUsuario(req, res) {
 
   try {
     const [usuarios] = await database.execute(
-      'SELECT id, nome, email, telefone, foto_perfil, senha, tipo, status FROM usuarios WHERE email = ? LIMIT 1',
+      // E-mail sem diferenciar maiúsculas, como na colação do MySQL usada antes.
+      'SELECT id, nome, email, telefone, foto_perfil, senha, tipo, status FROM usuarios WHERE LOWER(email) = LOWER(?) LIMIT 1',
       [emailNormalizado],
     );
     const usuario = usuarios[0];

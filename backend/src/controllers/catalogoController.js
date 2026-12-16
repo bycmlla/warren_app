@@ -14,7 +14,8 @@ const POR_CATEGORIA = 12;
 
 const COLUNAS = `c.id, c.titulo, c.subtitulo, c.imagem_capa, c.imagem_banner, c.categoria_id, k.nome AS categoria, c.secao,
   c.destaque, c.total_aulas, c.duracao_minutos, ${COLUNAS_COMERCIAIS}`;
-const ORDEM = 'c.destaque DESC, c.atualizado_em DESC, c.id DESC';
+// NULLS LAST: no MySQL os nulos já ficavam por último em ordem decrescente.
+const ORDEM = 'c.destaque DESC NULLS LAST, c.atualizado_em DESC NULLS LAST, c.id DESC';
 
 const resumo = (curso) => ({
   id: curso.id,
@@ -82,7 +83,7 @@ const listarCursos = rota(async (req, res) => {
 
   const busca = typeof req.query.busca === 'string' ? req.query.busca.trim().slice(0, 100) : '';
   if (busca) {
-    condicoes.push("c.titulo LIKE ? ESCAPE '!'");
+    condicoes.push(database.contem('c.titulo'));
     parametros.push(`%${busca.replace(/[!%_]/g, '!$&')}%`);
   }
   if (req.query.categoriaId !== undefined) {

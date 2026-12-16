@@ -300,7 +300,7 @@ const meusCursos = rota(async (req, res) => {
      FROM matriculas m JOIN cursos c ON c.id = m.curso_id
      WHERE m.usuario_id = ? AND c.status = 'publicado' AND c.tipo_acesso <> 'gratuito'
        AND (c.tipo_acesso <> 'restrito' OR ${VALIDA})
-     ORDER BY m.inicio_em DESC, c.id DESC`,
+     ORDER BY m.inicio_em DESC NULLS LAST, c.id DESC`,
     [req.usuario.id, req.usuario.id],
   );
   const [gratuitos] = await database.execute(

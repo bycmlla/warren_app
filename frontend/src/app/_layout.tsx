@@ -11,8 +11,11 @@ import { useEffect } from 'react';
 
 import { Brand, Fonts } from '@/constants/brand';
 import { AuthProvider, useAuth } from '@/context/auth';
+import { warmUpApi } from '@/services/auth-api';
 
 SplashScreen.preventAutoHideAsync();
+// Acorda o servidor enquanto as fontes e a sessão carregam.
+warmUpApi();
 
 const theme = {
   ...DefaultTheme,

@@ -37,7 +37,7 @@ const listarCategorias = rota(async (req, res) => {
   const [categorias] = await database.execute(
     `SELECT k.id, k.nome, k.descricao, k.icone, k.mostrar_home,
             COUNT(c.id) AS total_cursos,
-            COALESCE(SUM(c.status = 'publicado'), 0) AS cursos_publicados
+            COUNT(c.id) FILTER (WHERE c.status = 'publicado') AS cursos_publicados
      FROM categorias k LEFT JOIN cursos c ON c.categoria_id = k.id
      GROUP BY k.id
      ORDER BY k.ordem, k.id`,
@@ -50,7 +50,7 @@ const criarCategoria = rota(async (req, res) => {
   const [resultado] = await database
     .execute(
       `INSERT INTO categorias (nome, descricao, icone, mostrar_home, ordem)
-       SELECT ?, ?, ?, ?, COALESCE(MAX(ordem), 0) + 1 FROM categorias`,
+       VALUES (?, ?, ?, ?, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM categorias))`,
       [campos.nome, campos.descricao ?? null, campos.icone ?? null, campos.mostrar_home ?? 0],
     )
     .catch(nomeDuplicado);
@@ -89,7 +89,7 @@ const reordenarCategorias = rota(async (req, res) => {
     throw new ErroRequisicao(409, 'A lista de categorias mudou. Atualize a tela e tente novamente.');
   }
   await database.query(
-    `UPDATE categorias SET ordem = CASE id ${ids.map(() => 'WHEN ? THEN ?').join(' ')} END WHERE id IN (?)`,
+    `UPDATE categorias SET ordem = CASE id ${ids.map(() => 'WHEN ? THEN ?::int').join(' ')} END WHERE id IN (?)`,
     [...ids.flatMap((id, indice) => [id, indice + 1]), ids],
   );
   res.json({ message: 'Ordem atualizada.' });

@@ -180,7 +180,7 @@ async function criarBanner(config) {
   const [resultado] = await database.execute(
     `INSERT INTO banners_home (nome, imagem, enq_x, enq_y, texto_superior, texto_superior_visivel, titulo,
        titulo_visivel, botao, ativo, ordem)
-     SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(MAX(ordem), 0) + 1 FROM banners_home`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(ordem), 0) + 1 FROM banners_home))`,
     valoresDe(config),
   );
   return resultado.insertId;
@@ -209,7 +209,7 @@ async function reordenarBanners(ids) {
     throw new ErroRequisicao(409, 'A lista mudou. Atualize a tela e tente novamente.');
   }
   await database.query(
-    `UPDATE banners_home SET ordem = CASE id ${ids.map(() => 'WHEN ? THEN ?').join(' ')} END WHERE id IN (?)`,
+    `UPDATE banners_home SET ordem = CASE id ${ids.map(() => 'WHEN ? THEN ?::int').join(' ')} END WHERE id IN (?)`,
     [...ids.flatMap((id, indice) => [id, indice + 1]), ids],
   );
 }
@@ -217,7 +217,7 @@ async function reordenarBanners(ids) {
 async function gravarAjustePadrao(ajuste, usuarioId) {
   await database.execute(
     `INSERT INTO configuracoes (chave, valor, atualizado_por) VALUES (?, ?, ?)
-     ON DUPLICATE KEY UPDATE valor = VALUES(valor), atualizado_por = VALUES(atualizado_por)`,
+     ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_por = EXCLUDED.atualizado_por`,
     [CHAVE_PADRAO, JSON.stringify(ajuste), usuarioId],
   );
 }
