@@ -8,7 +8,9 @@
     "start": "node src/server.js",
     "test": "node --test",
     "criar-admin": "node scripts/criar-admin.js",
+    "redefinir-senha-admin": "node scripts/redefinir-senha-admin.js",
     "migrar": "node scripts/migrar.js",
+    "cursos-exemplo": "node scripts/cursos-exemplo.js",
     "publicar-documento": "node scripts/publicar-documento.js",
     "test:integracao": "node --test --test-concurrency=1 integracao/comercial.js integracao/restritos.js integracao/aulas.js integracao/foto.js integracao/banner.js",
     "test:integracao:isolada": "node scripts/testar-integracao-isolada.js"

@@ -58,8 +58,8 @@ export type CourseSummary = {
 export type HomeData = {
   /** Banners do carrossel da Home, na ordem de exibição (nunca vazio). */
   carrossel: Slide[];
-  categorias: Category[];
-  secoes: { id: SectionId; cursos: CourseSummary[] }[];
+  /** Categorias marcadas para a Home, cada uma com os seus cursos publicados. */
+  categorias: (Category & { cursos: CourseSummary[] })[];
 };
 
 export type LessonState = 'disponivel' | 'bloqueada' | 'concluida';

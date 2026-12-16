@@ -101,7 +101,7 @@ test('seleção de alunos, visibilidade privada e permissões compartilhadas', a
   await t.test('Home, Explorar, pesquisas e categoria pública ocultam o curso, inclusive a autorizados', async () => {
     for (const aluno of [undefined, a, b, c, admin]) {
       const home = (await call('GET', '/api/home', aluno)).data;
-      assert.ok(home.secoes.every((section) => section.cursos.every((item) => item.id !== course)));
+      assert.ok(home.categorias.every((category) => category.cursos.every((item) => item.id !== course)));
       assert.ok(home.categorias.every((item) => item.id !== category));
       assert.ok((await call('GET', '/api/categorias', aluno)).data.categorias.every((item) => item.id !== category));
       for (const filter of ['', `?busca=${marca}`, `?categoriaId=${category}`, '?secao=metodo']) {

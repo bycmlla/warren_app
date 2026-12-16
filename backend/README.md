@@ -176,7 +176,7 @@ Faça backup de `storage/` junto com o banco e não versione a pasta. Este armaz
 
 ### Catálogo público
 
-- `GET /api/home`: categorias marcadas com "Mostrar na Home" e os cursos publicados gratuitos/pagos de cada seção. Restritos ficam ocultos, inclusive para alunos autorizados.
+- `GET /api/home`: categorias marcadas com "Mostrar na Home", cada uma com os seus cursos publicados gratuitos/pagos (até 12). Restritos ficam ocultos, inclusive para alunos autorizados.
 - `GET /api/categorias`: categorias com ao menos um curso publicado gratuito/pago. Categorias contendo somente restritos ficam ocultas.
 - `GET /api/cursos?busca=&categoriaId=&secao=&pagina=`: cursos publicados gratuitos/pagos, 12 por página (`temMais` indica se há próxima). Restritos não aparecem em pesquisas ou filtros.
 - `GET /api/cursos/:id`: detalhes, módulos e aulas, sem endereços de mídia. Cursos pagos trazem `comercial` (preço, Pix, cartão e prazo). Com sessão, traz também `acesso` (`estado`: `liberado`, `comprar`, `pendente` ou `restrito`; `motivo`: `vencido`, `revogado`…; datas de início e vencimento), `termosPendentes`, o estado de cada aula (`disponivel`, `bloqueada`, `concluida`) e o `progresso`. Sem sessão, `acesso.estado` é `visitante`.

@@ -10,7 +10,7 @@ const { bloqueioDaAula } = require('../utils/estadoDaAula');
 const { gerarTokenDeMidia } = require('../config/auth');
 
 const POR_PAGINA = 12;
-const POR_SECAO = 12;
+const POR_CATEGORIA = 12;
 
 const COLUNAS = `c.id, c.titulo, c.subtitulo, c.imagem_capa, c.imagem_banner, c.categoria_id, k.nome AS categoria, c.secao,
   c.destaque, c.total_aulas, c.duracao_minutos, ${COLUNAS_COMERCIAIS}`;
@@ -56,20 +56,21 @@ const listarCategorias = rota(async (req, res) => {
   res.json({ categorias: await categoriasComCursos(false) });
 });
 
-// Home: categorias marcadas para aparecer e os cursos publicados de cada seção.
+// Home: as categorias marcadas para aparecer, cada uma com os seus cursos publicados. Um curso
+// publicado entra automaticamente na fileira da categoria em que foi cadastrado.
 const home = rota(async (req, res) => {
   const [cursos] = await database.execute(
     `SELECT ${COLUNAS} FROM cursos c LEFT JOIN categorias k ON k.id = c.categoria_id
-     WHERE c.status = 'publicado' AND c.tipo_acesso <> 'restrito' AND c.secao IS NOT NULL
+     WHERE c.status = 'publicado' AND c.tipo_acesso <> 'restrito' AND c.categoria_id IS NOT NULL
      ORDER BY ${ORDEM}`,
   );
+  const categorias = await categoriasComCursos(true);
   res.json({
     // Banners do carrossel, na ordem de exibição (nunca vazia: sem personalizados, vem o padrão).
     carrossel: await slidesPublicos(),
-    categorias: await categoriasComCursos(true),
-    secoes: SECOES.map((id) => ({
-      id,
-      cursos: cursos.filter((curso) => curso.secao === id).slice(0, POR_SECAO).map(resumo),
+    categorias: categorias.map((categoria) => ({
+      ...categoria,
+      cursos: cursos.filter((curso) => curso.categoria_id === categoria.id).slice(0, POR_CATEGORIA).map(resumo),
     })),
   });
 });

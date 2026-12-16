@@ -1,6 +1,14 @@
 import { router } from 'expo-router';
 import { useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandIcon } from '@/components/brand-icon';
@@ -10,7 +18,6 @@ import { HeroCarousel } from '@/components/hero-carousel';
 import { PrimaryButton } from '@/components/primary-button';
 import { fileUrl } from '@/constants/api';
 import { Brand, ContentWidth, Fonts, Gutter, Radius } from '@/constants/brand';
-import { sectionTitle, type SectionId } from '@/constants/sections';
 import { usePublicQuery } from '@/hooks/use-authorized-query';
 import { prefetchTints } from '@/hooks/use-image-tint';
 import { fetchHome } from '@/services/catalog-api';
@@ -19,14 +26,11 @@ const HERO_MARGIN = 16;
 const CARD_GAP = 12;
 const CATEGORY_GAP = 10;
 
-/** Abre o catálogo completo, opcionalmente já filtrado por seção ou categoria. */
-const explore = (filter: { section?: SectionId; category?: number } = {}) =>
+/** Abre o catálogo completo, opcionalmente já filtrado por categoria. */
+const explore = (category?: number) =>
   router.navigate({
     pathname: '/explore',
-    params: {
-      section: filter.section ?? '',
-      category: filter.category !== undefined ? String(filter.category) : '',
-    },
+    params: { section: '', category: category !== undefined ? String(category) : '' },
   });
 
 export default function HomeScreen() {
@@ -36,28 +40,39 @@ export default function HomeScreen() {
   const cardWidth = Math.min(240, Math.max(150, (contentWidth - Gutter - CARD_GAP * 2) / 2.25));
   const titleSize = Math.min(21, Math.max(18, contentWidth * 0.051));
   const titleStyle = [styles.sectionTitle, { fontSize: titleSize, lineHeight: Math.round(titleSize * 1.34) }];
-  const { data, error, reload } = usePublicQuery(fetchHome);
+  // A lista recarrega sempre que a Home volta a ficar em foco e quando a tela é puxada para baixo.
+  const { data, error, reload, refresh, refreshing } = usePublicQuery(fetchHome);
 
   // Com a lista carregada, as cores dos banners são lidas com antecedência (uma vez por imagem):
   // ao abrir um curso, o topo da tela já sai pronto, sem espera.
   useEffect(() => {
     if (!data) return;
     prefetchTints(
-      data.secoes.flatMap((section) =>
-        section.cursos.map((course) => fileUrl(course.imagemBanner) ?? fileUrl(course.imagemCapa))
+      data.categorias.flatMap((category) =>
+        category.cursos.map((course) => fileUrl(course.imagemBanner) ?? fileUrl(course.imagemCapa))
       )
     );
   }, [data]);
 
-  const filledSections = (data?.secoes ?? []).filter((section) => section.cursos.length > 0);
-  const categories = data?.categorias ?? [];
-  const empty = data !== undefined && filledSections.length === 0 && categories.length === 0;
+  // Cada curso publicado aparece na fileira da categoria em que foi cadastrado.
+  const categories = (data?.categorias ?? []).filter((category) => category.cursos.length > 0);
+  const empty = data !== undefined && categories.length === 0;
 
   return (
     <View style={styles.screen}>
       <HomeHeader />
       <SafeAreaView edges={['left', 'right']} style={styles.body}>
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refresh}
+              colors={[Brand.primary]}
+              tintColor={Brand.primary}
+            />
+          }>
           <View style={styles.content}>
             <View style={styles.heroWrap}>
               <HeroCarousel
@@ -88,7 +103,7 @@ export default function HomeScreen() {
                       key={category.id}
                       accessibilityRole="button"
                       accessibilityLabel={`Ver cursos de ${category.nome}`}
-                      onPress={() => explore({ category: category.id })}
+                      onPress={() => explore(category.id)}
                       style={({ pressed }) => [styles.categoryCard, pressed && styles.pressed]}>
                       <BrandIcon name={category.icone ?? 'tag'} size={26} strokeWidth={1.25} />
                       <Text numberOfLines={1} style={styles.categoryLabel}>
@@ -100,20 +115,20 @@ export default function HomeScreen() {
               </View>
             )}
 
-            {filledSections.map((section) => (
-              <View key={section.id} style={styles.section}>
+            {categories.map((category) => (
+              <View key={category.id} style={styles.section}>
                 <SectionHeader
-                  title={sectionTitle(section.id)}
+                  title={category.nome}
                   titleStyle={titleStyle}
                   label="Ver todas"
-                  onPress={() => explore({ section: section.id })}
+                  onPress={() => explore(category.id)}
                 />
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   style={styles.row}
                   contentContainerStyle={styles.cards}>
-                  {section.cursos.map((course) => (
+                  {category.cursos.map((course) => (
                     <CourseCard key={course.id} course={course} width={cardWidth} />
                   ))}
                 </ScrollView>

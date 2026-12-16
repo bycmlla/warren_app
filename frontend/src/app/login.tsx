@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -17,15 +17,12 @@ import { PrimaryButton } from '@/components/primary-button';
 import { ScreenHeader } from '@/components/screen-header';
 import { Brand, Fonts, Gutter, Radius } from '@/constants/brand';
 import { useAuth } from '@/context/auth';
-import { isProtectedArea, protectedRoutes } from '@/hooks/use-protected-navigation';
-import type { User } from '@/services/auth-api';
 
 type Mode = 'login' | 'register';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function LoginScreen() {
-  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const { signIn, signUp } = useAuth();
   const [mode, setMode] = useState<Mode>('login');
   const [nome, setNome] = useState('');
@@ -44,15 +41,10 @@ export default function LoginScreen() {
     return undefined;
   };
 
-  // Fecha o login e segue conforme o perfil informado pelo backend: a administradora abre o
-  // Painel; alunos voltam à tela de origem ou seguem para a área restrita pedida.
-  const finish = (user: User) => {
-    const admin = user.role === 'ADMIN';
-    const target = isProtectedArea(redirect) ? protectedRoutes[redirect] : undefined;
-    if (!router.canGoBack()) return router.replace(admin ? '/panel' : (target ?? '/'));
-    router.back();
-    if (admin) router.navigate('/panel');
-    else if (target) router.navigate(target);
+  // Fecha o login e abre a tela inicial, para qualquer perfil (inclusive a administradora).
+  const finish = () => {
+    if (router.canGoBack()) router.dismissTo('/');
+    else router.replace('/');
   };
 
   const submit = async () => {
@@ -63,15 +55,15 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      const user = registering
-        ? await signUp({
+      await (registering
+        ? signUp({
             nome: nome.trim(),
             email: email.trim(),
             telefone: telefone.trim() || undefined,
             senha,
           })
-        : await signIn(email.trim(), senha);
-      finish(user);
+        : signIn(email.trim(), senha));
+      finish();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível concluir. Tente novamente.');
     } finally {
