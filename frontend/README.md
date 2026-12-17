@@ -35,11 +35,28 @@ Para iniciar o app, execute `npm start` dentro de `frontend`. Para conferir o c�
 
 A tela de aula mantém o player no topo e mostra a lista compacta somente quando há vários vídeos. O formulário permite título, substituição, remoção e reordenação dos vídeos, com duração lida automaticamente. Durações desconhecidas não são apresentadas como valores reais.
 
-O progresso confirmado fica no MySQL da API, separado por usuário e vídeo. Durante a reprodução, há checkpoints a cada 10 segundos; pausa, troca de vídeo, saída e segundo plano também salvam. Pendências usam SecureStore em Android/iOS e localStorage na web, com chaves por usuário; são reenviadas ao abrir a aula, recuperar a conexão ou a cada 15 segundos. Essas pendências não são exibidas como conclusão confirmada. A conclusão de um vídeo é preservada ao rever ou reiniciar; a aula só conclui quando todos os vídeos atuais estiverem concluídos.
+O progresso confirmado fica no PostgreSQL da API, separado por usuário e vídeo. Durante a reprodução, há checkpoints a cada 10 segundos; pausa, troca de vídeo, saída e segundo plano também salvam. Pendências usam SecureStore em Android/iOS e localStorage na web, com chaves por usuário; são reenviadas ao abrir a aula, recuperar a conexão ou a cada 15 segundos. Essas pendências não são exibidas como conclusão confirmada. A conclusão de um vídeo é preservada ao rever ou reiniciar; a aula só conclui quando todos os vídeos atuais estiverem concluídos.
 
 A web usa URLs assinadas para streaming, mantendo a autenticação das demais chamadas. O login web continua em memória, conforme o comportamento anterior: após reabrir a página, é necessário entrar novamente para recuperar o progresso do servidor.
 
 `node --test test/lesson-progress.test.cjs` verifica fila persistente, interrupções, serialização, isolamento, duração e retomada. Requer Node 24 ou versão com suporte à remoção de tipos TypeScript. A validação real do navegador está em `backend/scripts/validar-aulas-web.js`.
+
+## APK para instalar e compartilhar
+
+O projeto Expo é [@devcmlla/joanalia](https://expo.dev/accounts/devcmlla/projects/joanalia). O perfil `preview` de `eas.json` gera um APK assinado para distribuição interna, com o código JavaScript e os assets incluídos. Ele usa a API `https://nxs-api-01.onrender.com` e precisa de internet para login e conteúdos, sem depender de Metro, Expo Go ou de um computador ligado.
+
+Na pasta `frontend`, com a conta Expo conectada:
+
+```powershell
+npm run lint
+npm run typecheck
+npx expo-doctor
+npx eas-cli@latest build --platform android --profile preview
+```
+
+Ao concluir, baixe o APK pelo link do Expo e envie o arquivo ou o link de instalação aos outros celulares Android. O Android pode pedir autorização para instalar aplicativos pela origem usada no download.
+
+O Dev Client serve ao desenvolvimento e normalmente carrega o código de um servidor Metro. Para distribuir um aplicativo independente, use o perfil `preview` acima. Credenciais administrativas e segredos do backend não devem ser incluídos no frontend nem em variáveis `EXPO_PUBLIC_*`.
 
 ## Get a fresh project
 
